@@ -1,0 +1,162 @@
+// ============================================================================
+// Stage 6: Power BI DAX Measures Library
+// Create an empty table named `_Measures` (Home -> Enter Data) and add each
+// measure below. Tables referenced: vw_executive_orders, dim_date,
+// vw_customer_rfm, vw_anomaly_alerts.
+// ============================================================================
+
+// ----------------------------
+// 01. COMMERCIAL KPIs
+// ----------------------------
+
+Total GMV =
+SUM ( vw_executive_orders[total_order_value] )
+
+Total Orders =
+DISTINCTCOUNT ( vw_executive_orders[order_id] )
+
+Delivered Orders =
+CALCULATE (
+    [Total Orders],
+    vw_executive_orders[is_delivered] = 1
+)
+
+Average Order Value =
+DIVIDE ( [Total GMV], [Total Orders], 0 )
+
+GMV Previous Month =
+CALCULATE (
+    [Total GMV],
+    DATEADD ( dim_date[date_key], -1, MONTH )
+)
+
+GMV MoM Growth % =
+DIVIDE ( [Total GMV] - [GMV Previous Month], [GMV Previous Month], BLANK() )
+
+GMV 3M Rolling Avg =
+AVERAGEX (
+    DATESINPERIOD ( dim_date[date_key], MAX ( dim_date[date_key] ), -3, MONTH ),
+    [Total GMV]
+)
+
+// ----------------------------
+// 02. DELIVERY SLA & AI RISK
+// ----------------------------
+
+Late Orders =
+CALCULATE (
+    [Total Orders],
+    vw_executive_orders[is_delivered] = 1,
+    vw_executive_orders[is_late] = 1
+)
+
+Late Delivery % =
+DIVIDE ( [Late Orders], [Delivered Orders], 0 )
+
+On-Time Delivery % =
+1 - [Late Delivery %]
+
+Avg Actual Delivery Days =
+CALCULATE (
+    AVERAGE ( vw_executive_orders[actual_delivery_days] ),
+    vw_executive_orders[is_delivered] = 1
+)
+
+Avg Delay Days (Late Orders) =
+CALCULATE (
+    AVERAGE ( vw_executive_orders[delay_days] ),
+    vw_executive_orders[is_delivered] = 1,
+    vw_executive_orders[is_late] = 1
+)
+
+High-Risk Orders =
+CALCULATE (
+    [Total Orders],
+    vw_executive_orders[risk_tier] = "High"
+)
+
+Revenue at SLA Risk =
+SUM ( vw_executive_orders[revenue_at_risk] )
+
+High-Risk GMV Exposure =
+CALCULATE (
+    [Total GMV],
+    vw_executive_orders[risk_tier] = "High"
+)
+
+// ----------------------------
+// 03. CUSTOMER RFM & VOICE OF CUSTOMER (NLP)
+// ----------------------------
+
+Avg Review Score =
+AVERAGE ( vw_executive_orders[review_score] )
+
+1-Star Review Rate % =
+VAR OneStarOrders =
+    CALCULATE ( [Total Orders], vw_executive_orders[review_score] = 1 )
+VAR ReviewedOrders =
+    CALCULATE ( [Total Orders], NOT ISBLANK ( vw_executive_orders[review_score] ) )
+RETURN
+    DIVIDE ( OneStarOrders, ReviewedOrders, 0 )
+
+Negative Sentiment Rate % =
+VAR NegReviews =
+    CALCULATE ( [Total Orders], vw_executive_orders[ai_sentiment] = "Negative" )
+VAR CommentedOrders =
+    CALCULATE ( [Total Orders], vw_executive_orders[ai_sentiment] <> "No Comment" )
+RETURN
+    DIVIDE ( NegReviews, CommentedOrders, 0 )
+
+Delivery Complaint Share % =
+VAR LateComplaints =
+    CALCULATE (
+        [Total Orders],
+        vw_executive_orders[complaint_theme] = "Late / Missing Delivery"
+    )
+VAR AllComplaints =
+    CALCULATE (
+        [Total Orders],
+        vw_executive_orders[complaint_theme] IN {
+            "Late / Missing Delivery",
+            "Poor Product Quality",
+            "Seller / Communication Issue",
+            "Damaged / Wrong Item",
+            "Other / General"
+        }
+    )
+RETURN
+    DIVIDE ( LateComplaints, AllComplaints, 0 )
+
+Unique Customers =
+DISTINCTCOUNT ( vw_customer_rfm[customer_unique_id] )
+
+At-Risk High-Value GMV =
+CALCULATE (
+    SUM ( vw_customer_rfm[monetary] ),
+    vw_customer_rfm[rfm_segment] = "At-Risk High Value"
+)
+
+// ----------------------------
+// 04. ANOMALY & DATA HEALTH (ZERO-LLM)
+// ----------------------------
+
+Total Anomalies =
+COUNTROWS ( vw_anomaly_alerts )
+
+High Severity Anomalies =
+CALCULATE (
+    COUNTROWS ( vw_anomaly_alerts ),
+    vw_anomaly_alerts[severity] = "High"
+)
+
+Daily KPI Anomalies =
+CALCULATE (
+    COUNTROWS ( vw_anomaly_alerts ),
+    vw_anomaly_alerts[anomaly_scope] = "Daily_KPI"
+)
+
+Order Record Anomalies =
+CALCULATE (
+    COUNTROWS ( vw_anomaly_alerts ),
+    vw_anomaly_alerts[anomaly_scope] = "Order_Record"
+)
